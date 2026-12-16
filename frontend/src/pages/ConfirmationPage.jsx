@@ -1,6 +1,6 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, Printer, QrCode, Bus, Calendar, Clock, MapPin, Copy, ArrowRight, Check } from 'lucide-react';
+import { CheckCircle2, Printer, QrCode, Bus, Calendar, Clock, Copy, ArrowRight, Check } from 'lucide-react';
 import { useBooking } from '../context/BookingContext';
 import Header from '../components/Header';
 
@@ -9,13 +9,39 @@ export default function ConfirmationPage() {
   const { confirmedBooking, tripData, passengers, totalPrice, resetBooking } = useBooking();
   const [copied, setCopied] = React.useState(false);
 
-  // Eğer doğrudan bu URL'e gelinmişse ve onay verisi yoksa fallback oluştur
+  // Eğer doğrudan bu URL'e gelinmişse ve ne onaylı bilet ne de seçili yolcu yoksa ana sayfaya yönlendir
+  if (!confirmedBooking && (!passengers || passengers.length === 0)) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        <Header currentStep={5} showTimer={false} />
+        <main className="max-w-md mx-auto px-4 py-16 text-center">
+          <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs">
+            <h3 className="text-lg font-bold text-slate-800 mb-2">Aktif Bilet Bulunamadı</h3>
+            <p className="text-xs text-slate-500 mb-6">
+              Bilet oluşturmak için önce sefer seçip ödeme işlemini tamamlamanız gerekmektedir.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+            >
+              Sefer Aramaya Git
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // Onaylı bilet snapshot'ını kullan (yoksa aktif veriyi baz al)
   const booking = confirmedBooking || {
     bookingId: 'PNR-849102',
     status: 'CONFIRMED',
-    createdAt: new Date().toISOString(),
     paymentCardLast4: '4242',
   };
+  const displayTrip = booking.trip || tripData;
+  const displayPassengers = booking.passengers || passengers;
+  const displayTotalPrice = booking.totalPrice ?? totalPrice;
 
   const handleCopyPnr = () => {
     navigator.clipboard.writeText(booking.bookingId);
@@ -29,14 +55,14 @@ export default function ConfirmationPage() {
 
   const handleStartNewBooking = () => {
     resetBooking();
-    navigate('/seats');
+    navigate('/');
   };
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col print:bg-white">
-      {/* Yazdırma modunda Header gizlenir */}
+      {/* Yazdırma modunda Header gizlenir; bilet onaylandığı için kilit sayacı kapatılır */}
       <div className="print:hidden">
-        <Header currentStep={4} />
+        <Header currentStep={5} showTimer={false} />
       </div>
 
       <main className="max-w-4xl mx-auto px-4 py-8 w-full grow">
@@ -87,17 +113,17 @@ export default function ConfirmationPage() {
           {/* Bilet Üst Bandı */}
           <div className="bg-slate-900 text-white p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <div className="flex items-center space-x-3">
-              <Bus className="w-6 h-6 text-indigo-400" />
+              <Bus className="w-6 h-6 text-rose-400" />
               <div>
-                <h3 className="font-bold text-base">{tripData.companyName}</h3>
+                <h3 className="font-bold text-base">{displayTrip.companyName}</h3>
                 <span className="text-xs text-slate-400">
-                  {tripData.busType} • Plaka: {tripData.busPlate}
+                  {displayTrip.busType} • Plaka: {displayTrip.busPlate}
                 </span>
               </div>
             </div>
             <div className="text-left sm:text-right">
               <span className="text-xs text-slate-400 block">Sefer Kodu</span>
-              <span className="font-mono text-sm font-semibold">{tripData.tripId}</span>
+              <span className="font-mono text-sm font-semibold">{displayTrip.tripId}</span>
             </div>
           </div>
 
@@ -105,17 +131,17 @@ export default function ConfirmationPage() {
           <div className="p-6 border-b border-slate-100 bg-slate-50/50 grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
             <div>
               <span className="text-xs text-slate-400 uppercase font-semibold">Kalkış</span>
-              <h4 className="font-bold text-slate-800 text-lg">{tripData.from}</h4>
+              <h4 className="font-bold text-slate-800 text-lg">{displayTrip.from}</h4>
               <div className="flex items-center space-x-1.5 text-xs text-slate-600 mt-1">
                 <Calendar className="w-3.5 h-3.5" />
-                <span>{tripData.departureDate}</span>
+                <span>{displayTrip.departureDate}</span>
                 <Clock className="w-3.5 h-3.5 ml-2" />
-                <span className="font-bold text-slate-900">{tripData.departureTime}</span>
+                <span className="font-bold text-slate-900">{displayTrip.departureTime}</span>
               </div>
             </div>
 
             <div className="hidden md:flex flex-col items-center justify-center text-slate-400">
-              <span className="text-xs mb-1 font-medium">{tripData.estimatedDuration}</span>
+              <span className="text-xs mb-1 font-medium">{displayTrip.estimatedDuration}</span>
               <div className="w-32 border-t-2 border-dashed border-slate-300 relative">
                 <div className="absolute -top-1.5 right-0 w-3 h-3 border-t-2 border-r-2 border-slate-400 rotate-45"></div>
               </div>
@@ -123,8 +149,10 @@ export default function ConfirmationPage() {
 
             <div className="md:text-right">
               <span className="text-xs text-slate-400 uppercase font-semibold">Varış</span>
-              <h4 className="font-bold text-slate-800 text-lg">{tripData.to}</h4>
-              <p className="text-xs text-slate-500 mt-1">Tahmini Varış: 20:00</p>
+              <h4 className="font-bold text-slate-800 text-lg">{displayTrip.to}</h4>
+              <p className="text-xs text-slate-500 mt-1">
+                Tahmini Varış: <span className="font-semibold text-slate-700">{displayTrip.arrivalTime || '—'}</span>
+              </p>
             </div>
           </div>
 
@@ -134,7 +162,7 @@ export default function ConfirmationPage() {
               Yolcu ve Koltuk Listesi
             </h4>
             <div className="space-y-3">
-              {passengers.map((p, idx) => {
+              {displayPassengers.map((p) => {
                 const isFemale = p.gender === 'F';
                 return (
                   <div
@@ -179,7 +207,7 @@ export default function ConfirmationPage() {
                         Koltuk: {p.seatNumber}
                       </span>
                       <span className="font-bold text-slate-700 text-xs">
-                        {tripData.pricePerSeat} ₺
+                        {displayTrip.pricePerSeat} ₺
                       </span>
                     </div>
                   </div>
@@ -203,7 +231,7 @@ export default function ConfirmationPage() {
 
             <div className="text-right self-stretch sm:self-auto border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-200">
               <span className="text-xs text-slate-500 block">Tahsil Edilen Toplam Tutar</span>
-              <span className="text-2xl font-black text-emerald-600">{totalPrice} ₺</span>
+              <span className="text-2xl font-black text-emerald-600">{displayTotalPrice} ₺</span>
               <span className="text-2xs text-emerald-700 block font-semibold">Ödendi ✓</span>
             </div>
           </div>
@@ -221,7 +249,7 @@ export default function ConfirmationPage() {
 
           <button
             onClick={handleStartNewBooking}
-            className="w-full sm:w-auto px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md hover:shadow-lg flex items-center justify-center space-x-2 transition-all cursor-pointer"
+            className="w-full sm:w-auto px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md hover:shadow-lg flex items-center justify-center space-x-2 transition-all cursor-pointer"
           >
             <span>Yeni Sefer Ara</span>
             <ArrowRight className="w-4 h-4" />

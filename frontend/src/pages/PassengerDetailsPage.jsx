@@ -24,14 +24,14 @@ export default function PassengerDetailsPage() {
   if (!passengers || passengers.length === 0) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
-        <Header currentStep={2} />
+        <Header currentStep={3} />
         <main className="max-w-md mx-auto px-4 py-16 text-center">
           <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs">
             <h3 className="text-lg font-bold text-slate-800 mb-2">Henüz Koltuk Seçilmedi</h3>
             <p className="text-xs text-slate-500 mb-6">Yolcu bilgilerini girmeden önce lütfen seyahat edeceğiniz koltukları seçiniz.</p>
             <button
               onClick={() => navigate('/seats')}
-              className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
             >
               Koltuk Seçimine Git
             </button>
@@ -95,7 +95,7 @@ export default function PassengerDetailsPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* 2. Adım: Yolcu Bilgileri Başlığı */}
-      <Header currentStep={2} />
+      <Header currentStep={3} />
 
       <main className="max-w-6xl mx-auto px-4 py-8 w-full grow">
         <div className="mb-6">
@@ -131,7 +131,7 @@ export default function PassengerDetailsPage() {
 
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-md hover:shadow-lg flex items-center justify-center space-x-2 transition-all cursor-pointer"
+                  className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow-md hover:shadow-lg flex items-center justify-center space-x-2 transition-all cursor-pointer"
                 >
                   <span>Ödemeye ve Özete İlerle</span>
                   <ArrowRight className="w-4 h-4" />

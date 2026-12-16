@@ -4,7 +4,7 @@ import { useBooking } from '../context/BookingContext';
 import { useNavigate } from 'react-router-dom';
 
 export default function TimeoutModal() {
-  const { isLockedExpired, resetLockTimer } = useBooking();
+  const { isLockedExpired, resetLockTimer, setTripData } = useBooking();
   const navigate = useNavigate();
 
   if (!isLockedExpired) return null;
@@ -29,6 +29,7 @@ export default function TimeoutModal() {
         <div className="flex flex-col gap-2">
           <button
             onClick={() => {
+              setTripData((prev) => ({ ...prev, selectedSeats: [] }));
               resetLockTimer(300);
               navigate('/seats');
             }}

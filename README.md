@@ -3,7 +3,7 @@
 > **Çukurova University | Faculty of Engineering | Department of Computer Engineering**  
 > **CEN317 Engineering Design Project - Autumn 2026**
 
-A web-based intercity bus ticket purchasing platform featuring dynamic cabin seating topologies (1+1+1, 2+1, 2+2), sociocultural adjacent-seat gender constraints, real-time 300-second (5-minute) TTL seat locking via MongoDB Mongoose ODM, mathematical T.C. identity validation, and simulated 3D Secure checkout.
+A web-based intercity bus ticket purchasing platform featuring dynamic cabin seating topologies (`1+1+1`, `2+1`, `2+2`), sociocultural adjacent-seat gender constraints, searchable 81-province trip discovery with an interactive Turkish calendar, real-time 300-second (5-minute) TTL seat locking via MongoDB Mongoose ODM, mathematical T.C. identity validation, and simulated 3D Secure checkout.
 
 ---
 
@@ -11,9 +11,8 @@ A web-based intercity bus ticket purchasing platform featuring dynamic cabin sea
 
 | Student No | Name | Role & Responsibility |
 | :--- | :--- | :--- |
-| **2023555311** | **Fatma Abuabid** | **Module 1 (Backend Core & Concurrency Engine):** MongoDB document schemas & Mongoose models (`database/models/`), RESTful APIs, 300s TTL seat lock scheduler (`services/lockScheduler.js`), Mongoose session-based ACID transaction control. |
-| **2023555463** | **Ozan Efe Acehan** | **Module 2 (Search Interface & Cabin Topologies):** Route search, dynamic bus seating layouts (1+1+1, 2+1, 2+2) in `SeatLayout.jsx`, real-time seat status polling. |
-| **2023555464** | **Yağız Muhammet Öztürk** | **Module 3 (Passenger Form Engine & Checkout Security):** Context + SessionStorage persistence (`BookingContext.jsx`), onBlur T.C. modulo validation (`validation.js`), 3D Secure OTP simulation, printable PNR voucher (`ConfirmationPage.jsx`). |
+| **2023555311** | **Fatma Abuabid** | **Backend Core, Concurrency Engine & API Integration:** MongoDB document schemas & Mongoose models (`database/models/`), RESTful APIs (`backend/`), 300s TTL seat lock scheduler (`services/lockScheduler.js`), Mongoose session-based ACID transaction control, connecting search filters and dynamic seat layouts to backend APIs, `/lock` & `/unlock` seat locking endpoints, 300s countdown synchronization, and API loading/error/empty handling. |
+| **2023555464** | **Yağız Muhammet Öztürk** | **Frontend UI Architecture, Seating Topologies & Checkout Security:** Searchable 81-province trip search interface & Turkish calendar (`TripSearchPage.jsx`, `CityCombobox.jsx`, `TurkishCalendarPicker.jsx`), dynamic horizontal/responsive bus cabin seating topologies (`1+1+1`, `2+1`, `2+2`) with gender constraint enforcement (`BusSeatMap.jsx`), custom corporate SVG company logos (`CompanyLogo.jsx`), Context + SessionStorage persistence (`BookingContext.jsx`), backend payload/response mapper (`apiMapper.js`), onBlur T.C. modulo validation (`validation.js`), 3D Secure OTP simulation, and printable PNR voucher (`ConfirmationPage.jsx`). |
 
 ---
 
@@ -22,10 +21,10 @@ A web-based intercity bus ticket purchasing platform featuring dynamic cabin sea
 ```
 +-------------------------------------+  REST / JSON   +-------------------------------------+
 |      FRONTEND SPA (React + Vite)    | <----------->  |     BACKEND API (Node.js + Express) |
-|  - Dynamic Seating Layouts (TM2)    |                |  - Concurrency Lock Engine (TM1)    |
-|  - Passenger Forms & Logic (TM3)    |                |  - 300s Expired Seat TTL Cron (TM1) |
-|  - 3D Secure Verification Layer     |                |  - Booking & Payment Gateways (TM1) |
-|  - SessionStorage State Recovery    |                +-------------------------------------+
+|  - Trip Search & 81-City Filter     |                |  - Concurrency Lock Engine          |
+|  - 1+1+1, 2+1, 2+2 Cabin Topologies |                |  - 300s Expired Seat TTL Cron       |
+|  - Passenger Forms & T.C. Modulo    |                |  - Search, Lock & Confirm Endpoints |
+|  - 3D Secure & SessionStorage       |                +-------------------------------------+
 +-------------------------------------+                             |
                                                       Mongoose ODM (TLS/SSL)
                                                                    v
@@ -63,8 +62,8 @@ bus-ticket-system/
 │   ├── index.js                     # Express server entry point
 │   ├── db.js                        # Mongoose connection manager
 │   ├── controllers/
-│   │   ├── tripController.js        # Journey search & seat status (TM1)
-│   │   └── bookingController.js     # Atomic lock, validate & confirm (TM1)
+│   │   ├── tripController.js        # Journey search & seat status
+│   │   └── bookingController.js     # Atomic lock, validate & confirm
 │   ├── routes/
 │   │   ├── tripRoutes.js
 │   │   └── bookingRoutes.js
@@ -76,10 +75,10 @@ bus-ticket-system/
     ├── index.html
     └── src/
         ├── App.jsx
-        ├── components/              # Header, PassengerCard, ThreeDSecureModal, TimeoutModal
-        ├── context/                 # BookingContext.jsx (State + SessionStorage)
-        ├── pages/                   # SeatSelection, PassengerDetails, Checkout, Confirmation
-        └── utils/                   # validation.js (T.C. mathematical modulo check)
+        ├── components/              # Header, BusSeatMap, CityCombobox, TurkishCalendarPicker, CompanyLogo, PassengerCard, ThreeDSecureModal, TimeoutModal, TripSummaryCard
+        ├── context/                 # BookingContext.jsx (State + SessionStorage + Seat Persistence)
+        ├── pages/                   # TripSearchPage, SeatSelectionPlaceholder, PassengerDetailsPage, CheckoutPage, ConfirmationPage
+        └── utils/                   # validation.js (T.C. modulo check), apiMapper.js (Backend-Frontend data adapter)
 ```
 
 ---
@@ -122,9 +121,9 @@ npm run dev
 | Branch | Owner | Description |
 | :--- | :--- | :--- |
 | `main` | All | Stable integration branch |
-| `feature/backend-core-and-db` | Fatma Abuabid | MongoDB models, lock engine, REST APIs |
-| `feature/search-and-topologies` | Ozan Efe Acehan | Route search & dynamic seating layouts |
-| `feature/passenger-and-checkout` | Yağız M. Öztürk | Passenger forms, validation, 3D Secure |
+| `feature/backend-core-and-db` | Fatma Abuabid | MongoDB models, lock engine, REST APIs & API wiring |
+| `feature/search-and-layouts` | Yağız M. Öztürk | Trip search UI, 81-city filter, calendar, `1+1+1`/`2+1`/`2+2` cabin layouts & API mapper |
+| `feature/passenger-and-checkout` | Yağız M. Öztürk | Passenger forms, T.C. validation, 3D Secure & PNR voucher |
 
 ---
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bus, MapPin, Calendar, Clock, ShieldCheck, Ticket } from 'lucide-react';
+import { MapPin, Calendar, Clock, ShieldCheck, Ticket } from 'lucide-react';
 import { useBooking } from '../context/BookingContext';
 
 export default function TripSummaryCard() {
@@ -8,7 +8,7 @@ export default function TripSummaryCard() {
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs sticky top-20">
       <div className="flex items-center space-x-2.5 pb-4 mb-4 border-b border-slate-100">
-        <Ticket className="w-5 h-5 text-indigo-600" />
+        <Ticket className="w-5 h-5 text-rose-600" />
         <h2 className="font-bold text-slate-800 text-base">Sefer ve Fiyat Özeti</h2>
       </div>
 
@@ -16,7 +16,7 @@ export default function TripSummaryCard() {
       <div className="mb-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
         <div className="flex items-center justify-between mb-1">
           <span className="font-bold text-slate-800 text-sm">{tripData.companyName}</span>
-          <span className="text-xs bg-indigo-100 text-indigo-700 font-semibold px-2 py-0.5 rounded-md">
+          <span className="text-xs bg-rose-50 text-rose-700 border border-rose-100 font-semibold px-2 py-0.5 rounded-md">
             {tripData.busType}
           </span>
         </div>
@@ -36,7 +36,7 @@ export default function TripSummaryCard() {
         <div className="w-0.5 h-4 bg-slate-200 ml-4.5"></div>
 
         <div className="flex items-start space-x-2.5">
-          <MapPin className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+          <MapPin className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold text-slate-800 block text-sm">{tripData.to}</span>
             <span className="text-slate-400">Varış Noktası</span>
@@ -102,7 +102,7 @@ export default function TripSummaryCard() {
         </div>
         <div className="pt-2 border-t border-slate-200 flex justify-between items-baseline">
           <span className="font-bold text-slate-800 text-sm">Toplam Tutar:</span>
-          <span className="font-extrabold text-xl text-indigo-600">{totalPrice} ₺</span>
+          <span className="font-extrabold text-xl text-rose-600">{totalPrice} ₺</span>
         </div>
       </div>
 
