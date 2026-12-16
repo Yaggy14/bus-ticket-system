@@ -86,25 +86,48 @@ bus-ticket-system/
 ## 🚀 Getting Started
 
 ### 1. Prerequisites
-* [Node.js](https://nodejs.org/) (v18 or higher)
-* [MongoDB](https://www.mongodb.com/) (local or MongoDB Atlas cloud URI)
+* [Node.js](https://nodejs.org/) (v20.19 or higher; Node 22+ recommended)
+* [MongoDB](https://www.mongodb.com/) (MongoDB Atlas or a local replica set; booking transactions require a replica set)
 * Git
 
 ### 2. Environment Setup
-Create a `.env` file inside `backend/`:
+Install the backend and shared database dependencies from the repository root:
+```bash
+npm install
+```
+
+`npm install` also works without `package-lock.json` and generates it again.
+For an install using the exact versions in the included lockfile, use `npm ci`.
+
+Copy `backend/.env.example` to `backend/.env`, then set your connection address:
 ```env
 MONGODB_URI=mongodb+srv://<username>:<password>@cluster.mongodb.net/bus_ticket_db
 PORT=5000
 NODE_ENV=development
 ```
 
+The API and seed both read `MONGODB_URI` from `backend/.env`, regardless of the
+working directory. `MONGO_URI` is not used. Without `MONGODB_URI`, the fallback is
+`mongodb://127.0.0.1:27017/bus_booking`. For local booking tests, configure that
+MongoDB instance as a replica set (for example `rs0`) and include
+`?replicaSet=rs0` in the URI. A standalone server can serve searches but cannot
+complete the booking transaction.
+
 ### 3. Backend Setup
 ```bash
-cd backend
-npm install
+npm run seed
 npm run dev
 # Server starts at http://localhost:5000
 ```
+
+Run these commands from the repository root. The seed updates its sample buses
+and trips without duplicating them when run again on the same day. It also fills
+in company names for those sample buses. Existing custom bus records can keep
+their current values; `company_name` is optional for backward compatibility.
+
+`GET http://localhost:5000/api/health` returns HTTP 200 with `connected: true`
+when the Mongoose connection is ready, and HTTP 503 after it is disconnected.
+The API does not start listening if its initial database connection fails.
 
 ### 4. Frontend Setup
 ```bash
@@ -113,6 +136,25 @@ npm install
 npm run dev
 # Client runs at http://localhost:5173
 ```
+
+### 5. Backend and Database Tests
+
+From the repository root:
+```bash
+npm test
+```
+
+Tests start an isolated, temporary MongoDB replica set with
+`mongodb-memory-server-core`; they do not connect to your Atlas database. The first
+run downloads a MongoDB executable. If MongoDB is already installed, set
+`MONGOMS_SYSTEM_BINARY` to the absolute path of `mongod` and set
+`MONGOMS_VERSION` to that executable's version to avoid the download.
+
+Coverage includes persisted company/gender fields, API search responses, all
+three seating layouts, lock release/reuse, successful booking transactions,
+gender-conflict rejection without partial writes, repeatable seeding from
+different working directories, and HTTP API startup with the shared database
+connection. Frontend source files are unchanged by these fixes.
 
 ---
 

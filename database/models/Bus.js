@@ -11,6 +11,10 @@ const busSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  company_name: {
+    type: String,
+    trim: true
+  },
   total_capacity: {
     type: Number,
     required: true,

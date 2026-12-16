@@ -1,12 +1,7 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
-
-dotenv.config();
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/bus_booking';
+import { MONGODB_URI } from './config.js';
 
 export async function connectDB() {
-  console.log('[MongoDB] Starting connectDB with URI:', MONGODB_URI);
   console.log('[MongoDB] Mongoose version:', mongoose.version);
 
   try {
@@ -22,7 +17,7 @@ export async function connectDB() {
     });
   } catch (err) {
     console.error('[MongoDB] Connection error:', err);
-    process.exit(1);
+    throw err;
   }
 }
 

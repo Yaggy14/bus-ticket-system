@@ -28,14 +28,15 @@ function getAdjacentSeatsInRow(rowSeats, targetSeat, layoutType) {
   if (idx === -1) return [];
 
   if (layoutType === '2+2') {
-    const pairIndex = Math.floor(idx / 2);
-    return sortedByCol.filter((_, i) => Math.floor(i / 2) === pairIndex && i !== idx);
+    const pairIndex = Math.floor(targetSeat.col_idx / 2);
+    return sameRow.filter(s => Math.floor(s.col_idx / 2) === pairIndex && s.seat_number !== targetSeat.seat_number);
   }
 
   if (layoutType === '2+1') {
-    const leftSide = sortedByCol.filter(s => s.col_idx <= 1);
-    if (leftSide.some(s => s.seat_number === targetSeat.seat_number)) {
-      return leftSide.filter(s => s.seat_number !== targetSeat.seat_number);
+    // UI: column 0 is single; columns 1 and 2 form the double pair.
+    const doubleSide = sortedByCol.filter(s => s.col_idx === 1 || s.col_idx === 2);
+    if (doubleSide.some(s => s.seat_number === targetSeat.seat_number)) {
+      return doubleSide.filter(s => s.seat_number !== targetSeat.seat_number);
     }
     return [];
   }
@@ -176,16 +177,14 @@ export async function lockSeat(req, res) {
     const updateFields = {
       lock_token: lockToken,
       status: 'LOCKED',
-      expires_at: expiresAt
+      expires_at: expiresAt,
+      locked_gender: normalizedGender
     };
-    if (normalizedGender) {
-      updateFields.locked_gender = normalizedGender;
-    }
 
     const lock = await SeatLock.findOneAndUpdate(
       { trip_id, seat_number },
       { $set: updateFields },
-      { upsert: true, new: true, runValidators: true }
+      { upsert: true, returnDocument: 'after', runValidators: true }
     );
 
     await SecurityLog.create({

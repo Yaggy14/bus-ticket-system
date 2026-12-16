@@ -47,10 +47,18 @@ export default function CheckoutPage() {
   const handleExpiryChange = (e) => {
     let value = e.target.value.replace(/\D/g, '');
     if (value.length > 4) value = value.slice(0, 4);
+    if (value.length >= 2) {
+      const month = Number(value.slice(0, 2));
+      if (month < 1 || month > 12) {
+        setPaymentErrors((errors) => ({ ...errors, expiryDate: 'Ay bilgisi 01 ile 12 arasında olmalıdır.' }));
+        return;
+      }
+    }
     if (value.length >= 3) {
       value = `${value.slice(0, 2)}/${value.slice(2)}`;
     }
     setCardInfo({ ...cardInfo, expiryDate: value });
+    setPaymentErrors((errors) => ({ ...errors, expiryDate: '' }));
   };
 
   // 1. ADIM: FORM DOĞRULAMA (Butona basınca çalışır)
@@ -410,6 +418,8 @@ export default function CheckoutPage() {
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={5}
                       placeholder="AA/YY"
                       value={cardInfo.expiryDate}
                       onChange={handleExpiryChange}

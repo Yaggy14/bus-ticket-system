@@ -14,6 +14,11 @@ const seatLockSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  locked_gender: {
+    type: String,
+    enum: ['ERKEK', 'KADIN'],
+    default: null
+  },
   status: {
     type: String,
     enum: ['LOCKED', 'RELEASED', 'COMMITTED'],

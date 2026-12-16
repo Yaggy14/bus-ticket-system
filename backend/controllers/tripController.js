@@ -31,7 +31,7 @@ export async function searchTrips(req, res) {
     }
 
     const trips = await Trip.find(filter)
-      .populate('bus_id', 'plate_number layout_type model total_capacity')
+      .populate('bus_id', 'plate_number layout_type model company_name total_capacity')
       .sort({ departure_time: 1 })
       .lean();
 

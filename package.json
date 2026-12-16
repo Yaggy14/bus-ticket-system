@@ -1,8 +1,19 @@
 {
+  "name": "bus-ticket-system",
+  "private": true,
+  "type": "module",
+  "workspaces": ["backend"],
+  "engines": { "node": ">=20.19.0" },
+  "scripts": {
+    "start": "npm start --workspace backend",
+    "dev": "npm run dev --workspace backend",
+    "seed": "node database/seed.js",
+    "test": "node --test backend/tests/*.test.js"
+  },
   "dependencies": {
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.10",
-    "express": "^5.3.0",
     "mongoose": "^9.13.4"
+  },
+  "devDependencies": {
+    "mongodb-memory-server-core": "^12.0.0"
   }
 }

@@ -1,12 +1,8 @@
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
+import { connectDB } from '../backend/db.js';
 import Bus from './models/Bus.js';
 import Seat from './models/Seat.js';
 import Trip from './models/Trip.js';
-
-dotenv.config({ path: '../backend/.env' });
-
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/bus_booking';
 
 function generateSeatsForLayout(busId, layoutType, totalCapacity) {
   const seats = [];
@@ -40,12 +36,12 @@ function makeDateAt(daysOffset, hours, minutes = 0) {
 
 async function runSeed() {
   try {
-    await mongoose.connect(MONGO_URI);
-    console.log('Connected to MongoDB:', MONGO_URI);
+    await connectDB();
 
     const busesData = [
       {
         plate_number: '34 ABC 101',
+        company_name: 'Pamukkale Turizm',
         model: 'Mercedes-Benz Travego 16 SHD',
         total_capacity: 39,
         layout_type: '2+1',
@@ -53,6 +49,7 @@ async function runSeed() {
       },
       {
         plate_number: '01 DEF 202',
+        company_name: 'Metro Turizm',
         model: 'Setra S 516 HD',
         total_capacity: 44,
         layout_type: '2+2',
@@ -60,6 +57,7 @@ async function runSeed() {
       },
       {
         plate_number: '06 GHI 303',
+        company_name: 'Kamil Koç',
         model: 'MAN Lion’s Coach',
         total_capacity: 30,
         layout_type: '1+1+1',
@@ -72,7 +70,7 @@ async function runSeed() {
       const bus = await Bus.findOneAndUpdate(
         { plate_number: b.plate_number },
         { $set: b },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: 'after', runValidators: true }
       );
       savedBuses.push(bus);
 
@@ -134,7 +132,7 @@ async function runSeed() {
           departure_time: t.departure_time
         },
         { $set: t },
-        { upsert: true, new: true }
+        { upsert: true, returnDocument: 'after', runValidators: true }
       );
     }
 
