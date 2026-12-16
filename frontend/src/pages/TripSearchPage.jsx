@@ -189,15 +189,23 @@ export default function TripSearchPage({
         const url = `${API_BASE_URL}/api/trips/search${queryString ? `?${queryString}` : ''}`;
 
         const response = await fetch(url);
-        const data = await response.json();
+        let data;
+        try {
+          data = await response.json();
+        } catch {
+          data = {};
+        }
 
         if (!response.ok || !data.success) {
-          throw new Error(data.message || data.error || 'Seferler yüklenemedi.');
+          setApiError(data.message || data.error || 'Seferler yüklenemedi.');
+          setApiTrips(null);
+          return;
         }
 
         setApiTrips(Array.isArray(data.trips) ? data.trips : []);
-      } catch (err) {
-        setApiError(err.message || 'Sunucuya bağlanılamadı.');
+      } catch {
+        // Backend sunucusu kapalı/ulaşılamaz olduğunda örnek seferlerle çalışmaya devam et
+        setApiError(null);
         setApiTrips(null);
       } finally {
         setApiLoading(false);
