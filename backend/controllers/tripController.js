@@ -1,18 +1,27 @@
 import Trip from '../../database/models/Trip.js';
+import Bus from '../../database/models/Bus.js';
 import Seat from '../../database/models/Seat.js';
 import SeatLock from '../../database/models/SeatLock.js';
 import Booking from '../../database/models/Booking.js';
 import Passenger from '../../database/models/Passenger.js';
 
+function escapeRegex(text = '') {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export async function searchTrips(req, res) {
   const { origin, destination, date } = req.query;
   try {
     const filter = { is_active: true };
-    if (origin) filter.origin = { $regex: origin, $options: 'i' };
-    if (destination) filter.destination = { $regex: destination, $options: 'i' };
+    if (origin && String(origin).trim()) {
+      filter.origin = { $regex: escapeRegex(String(origin).trim()), $options: 'i' };
+    }
+    if (destination && String(destination).trim()) {
+      filter.destination = { $regex: escapeRegex(String(destination).trim()), $options: 'i' };
+    }
 
-    if (date) {
-      const start = new Date(date);
+    if (date && String(date).trim()) {
+      const start = new Date(String(date).trim());
       if (!Number.isNaN(start.getTime())) {
         start.setHours(0, 0, 0, 0);
         const end = new Date(start);
@@ -28,6 +37,7 @@ export async function searchTrips(req, res) {
 
     return res.json({ success: true, trips });
   } catch (err) {
+    console.error('searchTrips error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 }
@@ -91,6 +101,7 @@ export async function getTripSeats(req, res) {
 
     return res.json({ success: true, seats: enriched, trip });
   } catch (err) {
+    console.error('getTripSeats error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 }

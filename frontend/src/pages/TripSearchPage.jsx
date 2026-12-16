@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRightLeft,
@@ -26,6 +26,8 @@ import CityCombobox from '../components/CityCombobox';
 import TurkishCalendarPicker from '../components/TurkishCalendarPicker';
 import { mapTripFromApi } from '../utils/apiMapper';
 
+const API_BASE_URL = 'http://localhost:5000';
+
 // Yerel tarih formatlayıcı (YYYY-MM-DD)
 function getOffsetDateStr(offsetDays = 0) {
   const d = new Date();
@@ -39,7 +41,7 @@ function getOffsetDateStr(offsetDays = 0) {
 const TODAY_STR = getOffsetDateStr(0);
 const TOMORROW_STR = getOffsetDateStr(1);
 
-// Örnek Sefer Verisi (Fatma backend API'yi bağlayana kadar arayüzü test etmek için)
+// Örnek Sefer Verisi (Sunucuya bağlanılamadığında fallback olarak kullanılır)
 const MOCK_TRIPS = [
   {
     tripId: 'TRP-2026-101',
@@ -147,7 +149,6 @@ function getLayoutBadgeStyle(layoutType) {
 }
 
 export default function TripSearchPage({
-  // Fatma'nın API entegrasyonu için hazır opsiyonel props'lar:
   externalTrips = null,
   isLoading = false,
   errorMessage = null,
@@ -163,8 +164,53 @@ export default function TripSearchPage({
   const [layoutFilter, setLayoutFilter] = useState('ALL'); // ALL | 1+1+1 | 2+1 | 2+2
   const [sortBy, setSortBy] = useState('TIME'); // TIME | PRICE
 
+  // API Fetch State'leri
+  const [apiTrips, setApiTrips] = useState(null);
+  const [apiLoading, setApiLoading] = useState(false);
+  const [apiError, setApiError] = useState(null);
+
   // UI Test Modu (Loading / Error / Empty durumlarını önizlemek için opsiyonel)
   const [uiPreviewState, setUiPreviewState] = useState('NORMAL'); // NORMAL | LOADING | ERROR | EMPTY
+
+  const fetchTripsFromApi = useCallback(
+    async ({ origin, destination, date } = {}) => {
+      if (externalTrips) return;
+
+      setApiLoading(true);
+      setApiError(null);
+
+      try {
+        const params = new URLSearchParams();
+        if (origin) params.set('origin', origin);
+        if (destination) params.set('destination', destination);
+        if (date) params.set('date', date);
+
+        const queryString = params.toString();
+        const url = `${API_BASE_URL}/api/trips/search${queryString ? `?${queryString}` : ''}`;
+
+        const response = await fetch(url);
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || data.error || 'Seferler yüklenemedi.');
+        }
+
+        setApiTrips(Array.isArray(data.trips) ? data.trips : []);
+      } catch (err) {
+        setApiError(err.message || 'Sunucuya bağlanılamadı.');
+        setApiTrips(null);
+      } finally {
+        setApiLoading(false);
+      }
+    },
+    [externalTrips]
+  );
+
+  // İlk açılışta seferleri backend'den çek
+  useEffect(() => {
+    fetchTripsFromApi({ origin: fromCity, destination: toCity, date: travelDate });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchTripsFromApi]);
 
   // Şehirleri Yer Değiştirme (Swap)
   const handleSwapCities = () => {
@@ -175,16 +221,24 @@ export default function TripSearchPage({
   // Arama Formu Gönderimi
   const handleSearch = (e) => {
     e.preventDefault();
+    setUiPreviewState('NORMAL');
+    fetchTripsFromApi({ origin: fromCity, destination: toCity, date: travelDate });
     if (onSearchSubmit) {
       onSearchSubmit({ origin: fromCity, destination: toCity, date: travelDate });
     }
   };
 
-  // Listelenecek seferlerin filtrelenmesi ve sıralanması (Backend verisi gelirse otomatik dönüştürülür)
+  // Listelenecek seferlerin hazırlanması (Backend başarılı yanıt verirse boş dizi de olsa backend verisi esastır)
   const sourceTrips = useMemo(() => {
-    if (!externalTrips) return MOCK_TRIPS;
-    return externalTrips.map(mapTripFromApi).filter(Boolean);
-  }, [externalTrips]);
+    if (externalTrips) {
+      return externalTrips.map(mapTripFromApi).filter(Boolean);
+    }
+    if (apiError || !Array.isArray(apiTrips)) {
+      return MOCK_TRIPS;
+    }
+    return apiTrips.map(mapTripFromApi).filter(Boolean);
+  }, [externalTrips, apiTrips, apiError]);
+
   const filteredTrips = useMemo(() => {
     if (uiPreviewState === 'EMPTY') return [];
     const filtered = sourceTrips.filter((trip) => {
@@ -214,17 +268,20 @@ export default function TripSearchPage({
     navigate('/seats');
   };
 
-  const effectiveLoading = isLoading || uiPreviewState === 'LOADING';
+  const effectiveLoading = isLoading || apiLoading || uiPreviewState === 'LOADING';
   const effectiveError =
-    errorMessage || (uiPreviewState === 'ERROR' ? 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.' : null);
+    errorMessage ||
+    apiError ||
+    (uiPreviewState === 'ERROR'
+      ? 'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.'
+      : null);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <Header currentStep={1} showTimer={false} showSteps={false} />
 
-      {/* Üst Hero & Bütünleşik Arama Çubuğu (Obilet Tarzı Ticari Tasarım) */}
+      {/* Üst Hero & Bütünleşik Arama Çubuğu */}
       <section className="relative z-20 bg-gradient-to-br from-[#0B1324] via-[#172542] to-[#0F172A] text-white pt-9 pb-12 px-4 shadow-md">
-        {/* Dekoratif Arka Plan Işığı (İç wrapper sayesinde dropdown'lar taşmaz) */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -top-24 right-10 w-80 h-80 rounded-full bg-rose-600/15 blur-3xl" />
           <div className="absolute -bottom-24 left-10 w-80 h-80 rounded-full bg-blue-500/15 blur-3xl" />
@@ -259,7 +316,6 @@ export default function TripSearchPage({
             className="bg-white text-slate-800 rounded-2xl p-2 shadow-2xl border border-white/20"
           >
             <div className="grid grid-cols-1 md:grid-cols-12 items-stretch md:divide-x md:divide-slate-200">
-              {/* Nereden (81 İl Aranabilir Seçici) */}
               <div className="md:col-span-4 px-3 md:pr-8 py-2 relative flex flex-col justify-center">
                 <CityCombobox
                   label="Nereden"
@@ -269,7 +325,6 @@ export default function TripSearchPage({
                   placeholder="Kalkış ili seçin..."
                 />
 
-                {/* Masaüstünde İki Şehir Arasına Binen Yuvarlak Yer Değiştir Butonu */}
                 <button
                   type="button"
                   onClick={handleSwapCities}
@@ -280,7 +335,6 @@ export default function TripSearchPage({
                 </button>
               </div>
 
-              {/* Mobilde Şehir Yer Değiştirme */}
               <div className="md:hidden flex justify-end px-3 py-1 border-t border-slate-100">
                 <button
                   type="button"
@@ -292,7 +346,6 @@ export default function TripSearchPage({
                 </button>
               </div>
 
-              {/* Nereye (81 İl Aranabilir Seçici) */}
               <div className="md:col-span-3 px-3 md:pl-7 py-2 flex flex-col justify-center border-t md:border-t-0 border-slate-100">
                 <CityCombobox
                   label="Nereye"
@@ -303,7 +356,6 @@ export default function TripSearchPage({
                 />
               </div>
 
-              {/* Gidiş Tarihi (Açılır Türkçe Takvim + Bugün / Yarın) */}
               <div className="md:col-span-3 px-3 py-2 flex flex-col justify-center border-t md:border-t-0 border-slate-100">
                 <TurkishCalendarPicker
                   value={travelDate}
@@ -313,7 +365,6 @@ export default function TripSearchPage({
                 />
               </div>
 
-              {/* Bilet Bul Butonu */}
               <div className="md:col-span-2 p-1.5 flex items-center">
                 <button
                   type="submit"
@@ -341,6 +392,11 @@ export default function TripSearchPage({
                   setFromCity(route.from);
                   setToCity(route.to);
                   setTravelDate(TODAY_STR);
+                  fetchTripsFromApi({
+                    origin: route.from,
+                    destination: route.to,
+                    date: TODAY_STR,
+                  });
                 }}
                 className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10 transition cursor-pointer font-medium"
               >
@@ -353,7 +409,6 @@ export default function TripSearchPage({
 
       {/* Ana İçerik: Filtre Çubuğu + Sefer Listesi */}
       <main className="max-w-5xl mx-auto px-4 py-8 w-full grow">
-        {/* Koltuk Düzeni Filtresi + Sıralama + UI State Önizleme */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-slate-500 uppercase mr-1">Otobüs Tipi:</span>
@@ -401,7 +456,6 @@ export default function TripSearchPage({
             </div>
           </div>
 
-          {/* Sıralama & Filtre Başlık Satırı */}
           <div className="text-xs font-semibold text-slate-500">
             Toplam <span className="text-slate-900 font-bold">{filteredTrips.length}</span> sefer listeleniyor
           </div>
@@ -440,8 +494,11 @@ export default function TripSearchPage({
             <p className="text-sm text-red-600 mt-1">{effectiveError}</p>
             <button
               type="button"
-              onClick={() => setUiPreviewState('NORMAL')}
-              className="mt-4 px-5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition"
+              onClick={() => {
+                setUiPreviewState('NORMAL');
+                fetchTripsFromApi({ origin: fromCity, destination: toCity, date: travelDate });
+              }}
+              className="mt-4 px-5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition cursor-pointer"
             >
               Tekrar Dene
             </button>
@@ -466,8 +523,9 @@ export default function TripSearchPage({
                 setTravelDate('');
                 setLayoutFilter('ALL');
                 setUiPreviewState('NORMAL');
+                fetchTripsFromApi({});
               }}
-              className="mt-5 px-5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl transition"
+              className="mt-5 px-5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl transition cursor-pointer"
             >
               Tüm Seferleri Göster
             </button>
@@ -482,7 +540,6 @@ export default function TripSearchPage({
                 key={trip.tripId}
                 className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md hover:border-indigo-200 transition-all flex flex-col md:flex-row md:items-center justify-between gap-5"
               >
-                {/* Sol: Kurumsal Firma Logosu, Otobüs Tipi ve Donanım İkonları */}
                 <div className="flex flex-col items-start space-y-2 md:w-1/4">
                   <CompanyLogo companyName={trip.companyName} />
 
@@ -515,7 +572,6 @@ export default function TripSearchPage({
                   </div>
                 </div>
 
-                {/* Orta: Saat ve Güzergah */}
                 <div className="flex items-center justify-between md:justify-center gap-4 md:w-2/5 border-y md:border-y-0 border-slate-100 py-3 md:py-0">
                   <div className="text-left md:text-center">
                     <div className="text-xl font-extrabold text-slate-800">{trip.departureTime}</div>
@@ -548,7 +604,6 @@ export default function TripSearchPage({
                   </div>
                 </div>
 
-                {/* Sağ: Fiyat & Koltuk Seç Butonu */}
                 <div className="flex items-center justify-between md:justify-end gap-4 md:w-1/3">
                   <div className="text-left md:text-right">
                     <span className="text-2xl font-extrabold text-slate-900">
@@ -572,7 +627,7 @@ export default function TripSearchPage({
         )}
       </main>
 
-      {/* Güven & Ticari Alt Bilgi (Footer) */}
+      {/* Güven & Ticari Alt Bilgi */}
       <footer className="bg-white border-t border-slate-200 mt-10">
         <div className="max-w-5xl mx-auto px-4 py-8">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pb-6 border-b border-slate-100">
@@ -615,7 +670,6 @@ export default function TripSearchPage({
 
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-slate-400">
             <span>© 2026 BiletMatik Seyahat Teknolojileri A.Ş. Tüm hakları saklıdır.</span>
-            {/* Sunumda test etmek için altta gizli durum seçici */}
             <div className="flex items-center space-x-1 opacity-70 hover:opacity-100 transition-opacity">
               <span className="mr-1">UI Durum Önizleme:</span>
               {['NORMAL', 'LOADING', 'EMPTY', 'ERROR'].map((stateKey) => (
