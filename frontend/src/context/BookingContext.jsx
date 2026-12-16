@@ -16,11 +16,8 @@ const INITIAL_MOCK_TRIP = {
   departureTime: '14:30',
   estimatedDuration: '5 saat 30 dk',
   pricePerSeat: 650, // TL
-  // Kullanıcının TM2 ekranında seçtiğini varsaydığımız koltuklar:
-  selectedSeats: [
-    { seatNumber: 12, genderConstraint: 'M' }, // Yan koltuk kuralı: Erkek
-    { seatNumber: 13, genderConstraint: 'ANY' }, // Serbest koltuk
-  ],
+  // Kullanıcının seçtiği koltuklar (başlangıçta boş; koltuk seçiminde dolar)
+  selectedSeats: [],
   // 5 dakikalık kilit süresi (milisaniye cinsinden bitiş zamanı)
   lockExpiresAt: Date.now() + 5 * 60 * 1000, 
 };
@@ -64,6 +61,12 @@ export function BookingProvider({ children }) {
     return saved ? JSON.parse(saved) : null;
   });
 
+  // Mock/Demo modunda satın alınan koltukları sefer bazında hatırla ({ [tripId]: [{ seatNumber, gender }] })
+  const [purchasedSeatsByTrip, setPurchasedSeatsByTrip] = useState(() => {
+    const saved = sessionStorage.getItem('purchasedSeatsByTrip');
+    return saved ? JSON.parse(saved) : {};
+  });
+
   // 2. OTOMATİK KAYIT MEKANİZMASI (Auto-Save)
   useEffect(() => {
     sessionStorage.setItem('tripData', JSON.stringify(tripData));
@@ -71,7 +74,8 @@ export function BookingProvider({ children }) {
     sessionStorage.setItem('timeLeft', JSON.stringify(timeLeft));
     sessionStorage.setItem('isLockedExpired', JSON.stringify(isLockedExpired));
     sessionStorage.setItem('confirmedBooking', JSON.stringify(confirmedBooking));
-  }, [tripData, passengers, timeLeft, isLockedExpired, confirmedBooking]);
+    sessionStorage.setItem('purchasedSeatsByTrip', JSON.stringify(purchasedSeatsByTrip));
+  }, [tripData, passengers, timeLeft, isLockedExpired, confirmedBooking, purchasedSeatsByTrip]);
 
   // 3. KOLTUKLAR DEĞİŞTİĞİNDE YOLCU LİSTESİNİ SENKRONİZE ETME (Bug Fix)
   // Koltuk seçim sayfasında (TM2) yeni koltuk seçilirse veya iptal edilirse, 
@@ -106,11 +110,12 @@ export function BookingProvider({ children }) {
   }, [tripData.selectedSeats]);
 
   // Kilit Süresi Sayacı (Timeout Logic)
+  // Yalnızca en az 1 koltuk seçiliyse, bilet henüz onaylanmadıysa ve süre dolmadıysa çalışır.
+  const hasSelectedSeats = (tripData?.selectedSeats?.length || 0) > 0;
+  const isTimerActive = hasSelectedSeats && !confirmedBooking && !isLockedExpired;
+
   useEffect(() => {
-    if (timeLeft <= 0) {
-      setIsLockedExpired(true);
-      return;
-    }
+    if (!isTimerActive) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
@@ -123,9 +128,9 @@ export function BookingProvider({ children }) {
       });
     }, 1000);
 
-    // Cleanup: Bileşen ekrandan kalkarsa sayacı durdur
+    // Cleanup: Bileşen ekrandan kalkarsa veya kilit durumu değişirse sayacı durdur
     return () => clearInterval(timer);
-  }, [timeLeft]);
+  }, [isTimerActive]);
 
   // Tek bir yolcunun bilgisini güncelleme fonksiyonu
   const updatePassenger = (seatNumber, field, value) => {
@@ -143,6 +148,25 @@ export function BookingProvider({ children }) {
   const resetLockTimer = (newDurationSeconds = 300) => {
     setTimeLeft(newDurationSeconds);
     setIsLockedExpired(false);
+  };
+
+  // Satın alınan koltukları ilgili sefer için kalıcı (dolu) olarak işaretle
+  const markSeatsAsPurchased = (tripId, boughtPassengers) => {
+    if (!tripId || !Array.isArray(boughtPassengers) || boughtPassengers.length === 0) return;
+    setPurchasedSeatsByTrip((prev) => {
+      const existing = prev[tripId] || [];
+      const updatedMap = new Map(existing.map((s) => [s.seatNumber, s]));
+      for (const p of boughtPassengers) {
+        updatedMap.set(p.seatNumber, {
+          seatNumber: p.seatNumber,
+          gender: p.gender === 'F' ? 'F' : 'M',
+        });
+      }
+      return {
+        ...prev,
+        [tripId]: Array.from(updatedMap.values()),
+      };
+    });
   };
 
   // Yeni sefer/biletleme için state'i sıfırlama fonksiyonu
@@ -171,6 +195,8 @@ export function BookingProvider({ children }) {
         resetBooking,
         confirmedBooking,
         setConfirmedBooking,
+        purchasedSeatsByTrip,
+        markSeatsAsPurchased,
       }}
     >
       {children}

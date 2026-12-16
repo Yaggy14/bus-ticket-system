@@ -6,10 +6,19 @@ import Header from '../components/Header';
 import TripSummaryCard from '../components/TripSummaryCard';
 import TimeoutModal from '../components/TimeoutModal';
 import ThreeDSecureModal from '../components/ThreeDSecureModal';
+import { toBackendGender } from '../utils/apiMapper';
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
-  const { tripData, passengers, totalPrice, isLockedExpired, setConfirmedBooking } = useBooking();
+  const {
+    tripData,
+    passengers,
+    totalPrice,
+    isLockedExpired,
+    confirmedBooking,
+    setConfirmedBooking,
+    markSeatsAsPurchased,
+  } = useBooking();
 
   // Kredi Kartı Form State'i
   const [cardInfo, setCardInfo] = useState({
@@ -62,6 +71,19 @@ export default function CheckoutPage() {
     }
     if (!/^\d{2}\/\d{2}$/.test(cardInfo.expiryDate)) {
       errs.expiryDate = 'AA/YY formatında giriniz.';
+    } else {
+      const [mmStr, yyStr] = cardInfo.expiryDate.split('/');
+      const mm = Number(mmStr);
+      const yy = 2000 + Number(yyStr);
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth() + 1;
+
+      if (mm < 1 || mm > 12) {
+        errs.expiryDate = 'Ay bilgisi 01 ile 12 arasında olmalıdır.';
+      } else if (yy < currentYear || (yy === currentYear && mm < currentMonth)) {
+        errs.expiryDate = 'Kartınızın son kullanma tarihi geçmiş.';
+      }
     }
     if (cardInfo.cvv.length < 3) errs.cvv = 'CVV 3 hane olmalıdır.';
 
@@ -81,19 +103,19 @@ export default function CheckoutPage() {
     setShow3DModal(false);
     setIsSubmitting(true);
 
-    // Team Member 1'in Backend API'sine gönderilecek veri paketi
+    // Team Member 1'in Backend API'sine (bookingController.js) uyumlu veri paketi
     const payload = {
-      tripId: tripData.tripId,
+      trip_id: tripData.tripId,
+      total_amount: totalPrice,
       selectedSeats: passengers.map((p) => p.seatNumber),
       passengers: passengers.map((p) => ({
         seatNumber: p.seatNumber,
         fullName: p.fullName,
         tcNo: p.tcNo,
-        gender: p.gender,
+        gender: toBackendGender(p.gender), // Backend 'ERKEK' / 'KADIN' bekler
         email: p.email,
         phone: p.phone,
       })),
-      totalPrice: totalPrice,
       paymentDetails: {
         cardHolder: cardInfo.cardHolder,
         last4Digits: cardInfo.cardNumber.slice(-4),
@@ -114,7 +136,18 @@ export default function CheckoutPage() {
       }
 
       const responseData = await response.json();
-      setConfirmedBooking(responseData);
+      setIsSubmitting(false);
+      markSeatsAsPurchased(tripData.tripId, passengers);
+      setConfirmedBooking({
+        bookingId: responseData.pnrCode || responseData.bookingId,
+        dbBookingId: responseData.bookingId,
+        status: 'CONFIRMED',
+        createdAt: new Date().toISOString(),
+        trip: tripData,
+        passengers,
+        totalPrice,
+        paymentCardLast4: cardInfo.cardNumber.slice(-4) || '4242',
+      });
       navigate('/confirmation');
     } catch (err) {
       // 2. Eğer backend henüz çalışmıyorsa veya offline ise (Geliştirme & Sunum Modu)
@@ -133,6 +166,7 @@ export default function CheckoutPage() {
 
       setTimeout(() => {
         setIsSubmitting(false);
+        markSeatsAsPurchased(tripData.tripId, passengers);
         setConfirmedBooking(confirmedData);
         navigate('/confirmation');
       }, 1000);
@@ -148,19 +182,78 @@ export default function CheckoutPage() {
   const isMastercard = /^(5[1-5]|2[2-7])/.test(cleanCard);
   const isTroy = cleanCard.startsWith('9792');
 
+  // Çift ödeme koruması: Bu rezervasyon zaten onaylandıysa (tarayıcı Geri tuşu vb.)
+  if (confirmedBooking) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        <Header currentStep={4} showTimer={false} />
+        <main className="max-w-md mx-auto px-4 py-16 text-center">
+          <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs">
+            <h3 className="text-lg font-bold text-slate-800 mb-2">Ödeme Zaten Tamamlandı</h3>
+            <p className="text-xs text-slate-500 mb-6">
+              <strong>{confirmedBooking.bookingId}</strong> numaralı rezervasyonunuz onaylanmıştır. Aynı işlem için tekrar ödeme alınmaması adına bilet ekranına geçebilirsiniz.
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('/confirmation')}
+                className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              >
+                Biletini Görüntüle
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="px-6 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Ana Sayfaya Dön
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   if (!passengers || passengers.length === 0) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
-        <Header currentStep={3} />
+        <Header currentStep={4} />
         <main className="max-w-md mx-auto px-4 py-16 text-center">
           <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs">
             <h3 className="text-lg font-bold text-slate-800 mb-2">Henüz Koltuk Seçilmedi</h3>
             <p className="text-xs text-slate-500 mb-6">Ödeme adımına geçmeden önce lütfen en az bir koltuk seçiniz.</p>
             <button
               onClick={() => navigate('/seats')}
-              className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+              className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
             >
               Koltuk Seçimine Git
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const hasIncompletePassengers = passengers.some(
+    (p) => !p.fullName?.trim() || !p.tcNo?.trim() || !p.phone?.trim() || !p.email?.trim()
+  );
+  if (hasIncompletePassengers) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        <Header currentStep={4} />
+        <main className="max-w-md mx-auto px-4 py-16 text-center">
+          <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs">
+            <h3 className="text-lg font-bold text-slate-800 mb-2">Yolcu Bilgileri Eksik</h3>
+            <p className="text-xs text-slate-500 mb-6">
+              Ödeme adımına geçebilmek için lütfen seçtiğiniz tüm koltukların yolcu ve iletişim bilgilerini eksiksiz doldurunuz.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/passengers')}
+              className="px-6 py-3 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer"
+            >
+              Yolcu Bilgilerine Dön
             </button>
           </div>
         </main>
@@ -171,7 +264,7 @@ export default function CheckoutPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
-      <Header currentStep={3} />
+      <Header currentStep={4} />
 
       <main className="max-w-6xl mx-auto px-4 py-8 w-full grow">
         <div className="mb-6">
