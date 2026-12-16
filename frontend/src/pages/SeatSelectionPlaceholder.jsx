@@ -1,17 +1,16 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, ArrowLeft, X, Loader2, AlertCircle, Armchair, Lock } from 'lucide-react';
 import { useBooking } from '../context/BookingContext';
 import Header from '../components/Header';
 import CompanyLogo from '../components/CompanyLogo';
 import BusSeatMap, { MaleIcon, FemaleIcon } from '../components/BusSeatMap';
-import { mapSeatsFromApi } from '../utils/apiMapper';
+import { mapSeatsFromApi, toBackendGender } from '../utils/apiMapper';
+
+const API_BASE_URL = 'http://localhost:5000';
 
 /**
- * Seçilen otobüs tipine göre gerçekçi koltuk dizilimi üretir (Backend henüz bağlı değilken test için).
- * - 1+1+1 VIP: 10 sıra = 30 koltuk
- * - 2+1 Rahat: 12 sıra (6. sıra sağ taraf Orta Kapı) = 34 koltuk
- * - 2+2 Ekspres: 11 sıra (6. sıra sağ taraf Orta Kapı) = 42 koltuk
+ * Seçilen otobüs tipine göre gerçekçi koltuk dizilimi üretir (Backend'de kayıt yoksa veya bağlantı hatasında fallback).
  */
 function buildMockSeatsForLayout(layoutType) {
   const seats = [];
@@ -65,7 +64,6 @@ function buildMockSeatsForLayout(layoutType) {
         }
       );
 
-      // 6. sırada sağ taraf Orta Kapı boşluğudur
       if (row !== 6) {
         seats.push(
           {
@@ -88,7 +86,6 @@ function buildMockSeatsForLayout(layoutType) {
     return seats;
   }
 
-  // Varsayılan 2+1 Düzeni (12 sıra, 6. sıra sağ taraf Orta Kapı = 34 koltuk)
   for (let row = 1; row <= 12; row++) {
     seats.push({
       seatNumber: num++,
@@ -135,12 +132,6 @@ function detectLayoutType(tripData) {
   return '2+1';
 }
 
-/**
- * Yan koltuk cinsiyet kuralını hesaplar ('M', 'F' veya null).
- * - 1+1+1 düzeninde tüm koltuklar tekli olduğu için kısıt yoktur.
- * - 2+1 düzeninde yalnızca sağ ikili (col 2 <-> col 3) birbirine bitişiktir.
- * - 2+2 düzeninde sol ikili (col 1 <-> col 2) ve sağ ikili (col 3 <-> col 4) bitişiktir.
- */
 function getAdjacentGenderConstraint(seat, allSeats, layoutType) {
   if (!seat) return null;
   if (seat.adjacentGenderConstraint === 'M' || seat.adjacentGenderConstraint === 'F') {
@@ -173,7 +164,6 @@ function getAdjacentGenderConstraint(seat, allSeats, layoutType) {
 }
 
 export default function SeatSelectionPlaceholder({
-  // Fatma'nın API entegrasyonu için hazır opsiyonel props'lar:
   externalSeats = null,
   isLoading = false,
   errorMessage = null,
@@ -181,16 +171,61 @@ export default function SeatSelectionPlaceholder({
   onUnlockSeat = null,
 }) {
   const navigate = useNavigate();
-  const { tripData, setTripData, resetLockTimer, purchasedSeatsByTrip } = useBooking();
+  const {
+    tripData,
+    setTripData,
+    resetLockTimer,
+    purchasedSeatsByTrip,
+    isLockedExpired,
+  } = useBooking();
 
-  // Aktif otobüs şeması ('1+1+1', '2+1', '2+2') — seçilen seferin otobüs tipinden gelir
   const activeLayout = detectLayoutType(tripData);
 
-  // Gösterilecek koltuklar (API'den gelirse otomatik dönüştürülür, yoksa örnek şema + önceki satın alımlar)
+  const [apiSeats, setApiSeats] = useState(null);
+  const [seatsLoading, setSeatsLoading] = useState(false);
+  const [seatsError, setSeatsError] = useState(null);
+  const [actionLoadingSeat, setActionLoadingSeat] = useState(null);
+  const [actionError, setActionError] = useState(null);
+
+  const expiredUnlockedRef = useRef(false);
+
+  const fetchTripSeats = useCallback(async () => {
+    if (externalSeats && externalSeats.length > 0) return;
+    if (!tripData?.tripId || String(tripData.tripId).startsWith('TRP-')) {
+      setApiSeats(null);
+      return;
+    }
+
+    setSeatsLoading(true);
+    setSeatsError(null);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/trips/${tripData.tripId}/seats`);
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || data.error || 'Koltuk bilgileri alınamadı.');
+      }
+
+      const rawList = Array.isArray(data.seats) ? data.seats : Array.isArray(data.data) ? data.data : [];
+      setApiSeats(rawList);
+    } catch (err) {
+      setSeatsError(err.message || 'Koltuklar yüklenirken hata oluştu.');
+      setApiSeats(null);
+    } finally {
+      setSeatsLoading(false);
+    }
+  }, [externalSeats, tripData?.tripId]);
+
+  useEffect(() => {
+    fetchTripSeats();
+  }, [fetchTripSeats]);
+
   const seats = useMemo(() => {
+    const rawSource = externalSeats && externalSeats.length > 0 ? externalSeats : apiSeats;
     const baseSeats =
-      externalSeats && externalSeats.length > 0
-        ? mapSeatsFromApi(externalSeats)
+      rawSource && rawSource.length > 0
+        ? mapSeatsFromApi(rawSource)
         : buildMockSeatsForLayout(activeLayout);
 
     const boughtForTrip = purchasedSeatsByTrip?.[tripData?.tripId] || [];
@@ -206,15 +241,15 @@ export default function SeatSelectionPlaceholder({
         gender,
       };
     });
-  }, [externalSeats, activeLayout, purchasedSeatsByTrip, tripData?.tripId]);
+  }, [externalSeats, apiSeats, activeLayout, purchasedSeatsByTrip, tripData?.tripId]);
 
-  // Seçilen koltuklar listesi: { seatNumber, gender, genderConstraint }
   const [selectedSeats, setSelectedSeats] = useState(() => {
     if (tripData?.selectedSeats && tripData.selectedSeats.length > 0) {
       return tripData.selectedSeats.map((s) => ({
         seatNumber: s.seatNumber,
         gender: s.gender || (s.genderConstraint === 'F' ? 'F' : 'M'),
         genderConstraint: s.genderConstraint || 'ANY',
+        lockToken: s.lockToken || s.lock_token || null,
       }));
     }
     return [];
@@ -227,19 +262,67 @@ export default function SeatSelectionPlaceholder({
           seatNumber: s.seatNumber,
           gender: s.gender || (s.genderConstraint === 'F' ? 'F' : 'M'),
           genderConstraint: s.genderConstraint || 'ANY',
+          lockToken: s.lockToken || s.lock_token || null,
         }))
       );
     }
   }, [tripData?.selectedSeats]);
 
-  // Cinsiyet seçimi modalı ve yan koltuk kısıtı
+  const unlockSeatOnBackend = useCallback(
+    async (seatNumber, lockToken) => {
+      if (!tripData?.tripId || String(tripData.tripId).startsWith('TRP-')) return;
+
+      try {
+        await fetch(`${API_BASE_URL}/api/seats/unlock`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            trip_id: tripData.tripId,
+            seat_number: seatNumber,
+            lock_token: lockToken || undefined,
+          }),
+        });
+      } catch {
+        // Ağ hatasında UI akışını bloklamıyoruz
+      }
+    },
+    [tripData?.tripId]
+  );
+
+  // 300 saniyelik kilit süresi dolduğunda seçili koltukların kilidini aç ve temizle
+  useEffect(() => {
+    if (!isLockedExpired) {
+      expiredUnlockedRef.current = false;
+      return;
+    }
+
+    if (expiredUnlockedRef.current || selectedSeats.length === 0) return;
+    expiredUnlockedRef.current = true;
+
+    const seatsToRelease = [...selectedSeats];
+    setSelectedSeats([]);
+    setTripData((prev) => ({
+      ...prev,
+      selectedSeats: [],
+    }));
+
+    seatsToRelease.forEach((s) => {
+      unlockSeatOnBackend(s.seatNumber, s.lockToken);
+      if (onUnlockSeat) {
+        onUnlockSeat(s.seatNumber, s.lockToken);
+      }
+    });
+  }, [isLockedExpired, selectedSeats, setTripData, unlockSeatOnBackend, onUnlockSeat]);
+
   const [activeGenderModalSeat, setActiveGenderModalSeat] = useState(null);
   const activeSeatRequiredGender = useMemo(
     () => getAdjacentGenderConstraint(activeGenderModalSeat, seats, activeLayout),
     [activeGenderModalSeat, seats, activeLayout]
   );
 
-  const handleSeatClick = (seat) => {
+  const handleSeatClick = async (seat) => {
+    setActionError(null);
+
     if (
       seat.status === 'BOOKED' ||
       seat.status === 'PENDING' ||
@@ -249,41 +332,96 @@ export default function SeatSelectionPlaceholder({
       return;
     }
 
-    const existingIndex = selectedSeats.findIndex((s) => s.seatNumber === seat.seatNumber);
+    const existingSeat = selectedSeats.find((s) => s.seatNumber === seat.seatNumber);
 
-    // Zaten seçiliyse seçimi kaldır ve varsa unlock API'sini çağır
-    if (existingIndex !== -1) {
-      setSelectedSeats((prev) => prev.filter((s) => s.seatNumber !== seat.seatNumber));
-      if (onUnlockSeat) {
-        onUnlockSeat(seat.seatNumber);
+    // Zaten seçiliyse seçimi kaldır ve kilidi aç
+    if (existingSeat) {
+      setActionLoadingSeat(seat.seatNumber);
+      try {
+        await unlockSeatOnBackend(seat.seatNumber, existingSeat.lockToken);
+        if (onUnlockSeat) {
+          await onUnlockSeat(seat.seatNumber, existingSeat.lockToken);
+        }
+        const updated = selectedSeats.filter((s) => s.seatNumber !== seat.seatNumber);
+        setSelectedSeats(updated);
+        setTripData((prev) => ({
+          ...prev,
+          selectedSeats: updated,
+        }));
+      } finally {
+        setActionLoadingSeat(null);
       }
       return;
     }
 
-    // Maksimum 4 koltuk sınırı
     if (selectedSeats.length >= 4) {
       alert('Tek seferde en fazla 4 adet koltuk seçebilirsiniz.');
       return;
     }
 
-    // Cinsiyet seçimi modalını aç
     setActiveGenderModalSeat(seat);
   };
 
-  const applyGenderSelection = (gender) => {
+  const applyGenderSelection = async (gender) => {
     if (!activeGenderModalSeat) return;
 
-    const newSeat = {
-      seatNumber: activeGenderModalSeat.seatNumber,
-      gender,
-      genderConstraint: gender,
-    };
-
-    setSelectedSeats((prev) => [...prev, newSeat]);
-    if (onLockSeat) {
-      onLockSeat(newSeat.seatNumber, gender);
-    }
+    const targetSeat = activeGenderModalSeat;
     setActiveGenderModalSeat(null);
+    setActionError(null);
+    setActionLoadingSeat(targetSeat.seatNumber);
+
+    let lockToken = null;
+
+    try {
+      if (tripData?.tripId && !String(tripData.tripId).startsWith('TRP-')) {
+        const response = await fetch(`${API_BASE_URL}/api/seats/lock`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            trip_id: tripData.tripId,
+            seat_number: targetSeat.seatNumber,
+            gender: toBackendGender(gender),
+          }),
+        });
+
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || data.error || 'Koltuk kilitlenemedi.');
+        }
+
+        lockToken = data.lock_token || data.lockToken || data.lock?.lock_token || null;
+      }
+
+      if (onLockSeat) {
+        const externalToken = await onLockSeat(targetSeat.seatNumber, gender);
+        if (externalToken) lockToken = externalToken;
+      }
+
+      const newSeat = {
+        seatNumber: targetSeat.seatNumber,
+        gender,
+        genderConstraint: gender,
+        lockToken,
+      };
+
+      const updated = [...selectedSeats, newSeat];
+      setSelectedSeats(updated);
+      setTripData((prev) => ({
+        ...prev,
+        layoutType: activeLayout,
+        selectedSeats: updated,
+      }));
+
+      // İlk koltuk kilitlendiğinde 300 saniyelik sayacı başlat
+      if (selectedSeats.length === 0) {
+        resetLockTimer(300);
+      }
+    } catch (err) {
+      setActionError(err.message || 'Koltuk kilitlenirken bir hata oluştu.');
+      fetchTripSeats();
+    } finally {
+      setActionLoadingSeat(null);
+    }
   };
 
   const handleProceed = () => {
@@ -299,20 +437,21 @@ export default function SeatSelectionPlaceholder({
         seatNumber: s.seatNumber,
         gender: s.gender,
         genderConstraint: s.genderConstraint,
+        lockToken: s.lockToken || null,
       })),
     });
 
-    // 5 dakikalık kilit süresini başlat (300 sn)
-    resetLockTimer(300);
     navigate('/passengers');
   };
+
+  const effectiveLoading = isLoading || seatsLoading;
+  const effectiveError = errorMessage || seatsError;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <Header currentStep={2} />
 
       <main className="max-w-5xl mx-auto px-4 py-8 w-full grow">
-        {/* Üst Geri Dönüş Kutusu */}
         <div className="max-w-4xl mx-auto mb-4">
           <button
             type="button"
@@ -325,7 +464,6 @@ export default function SeatSelectionPlaceholder({
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs max-w-4xl mx-auto">
-          {/* Sefer Başlığı + Firma Logosu + Sabit Otobüs Tipi Rozeti */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-100">
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <CompanyLogo companyName={tripData.companyName} />
@@ -344,7 +482,20 @@ export default function SeatSelectionPlaceholder({
             </span>
           </div>
 
-          {/* Koltuk Durum Açıklaması (Available / Pending / Dolu Erkek & Kadın) */}
+          {actionError && (
+            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center space-x-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+              <span>{actionError}</span>
+            </div>
+          )}
+
+          {actionLoadingSeat && (
+            <div className="mb-4 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center space-x-2">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span>Koltuk {actionLoadingSeat} için kilit işlemi yapılıyor...</span>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-center gap-4 py-3 px-4 bg-slate-50 rounded-xl mb-6 text-xs text-slate-700 font-semibold">
             <div className="flex items-center space-x-1.5">
               <span className="w-4 h-4 rounded-md bg-emerald-100 border-2 border-emerald-400 inline-block" />
@@ -364,16 +515,15 @@ export default function SeatSelectionPlaceholder({
             </div>
           </div>
 
-          {/* Loading / Error / Empty / Normal Koltuk Şeması */}
-          {isLoading ? (
+          {effectiveLoading ? (
             <div className="py-12 flex flex-col items-center justify-center text-indigo-600">
               <Loader2 className="w-8 h-8 animate-spin mb-2" />
               <span className="text-sm font-semibold">Koltuk düzeni yükleniyor...</span>
             </div>
-          ) : errorMessage ? (
+          ) : effectiveError && seats.length === 0 ? (
             <div className="py-8 px-4 bg-red-50 border border-red-200 rounded-2xl text-center text-red-700 mb-6">
               <AlertCircle className="w-7 h-7 mx-auto mb-2 text-red-500" />
-              <p className="text-sm font-bold">{errorMessage}</p>
+              <p className="text-sm font-bold">{effectiveError}</p>
             </div>
           ) : seats.length === 0 ? (
             <div className="py-10 text-center text-slate-400 mb-6">
@@ -389,7 +539,6 @@ export default function SeatSelectionPlaceholder({
             />
           )}
 
-          {/* Seçim Özeti ve İlerleme Butonu */}
           <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="text-left">
               <div className="text-xs text-slate-500 font-medium">Seçilen Koltuklar</div>
@@ -434,7 +583,6 @@ export default function SeatSelectionPlaceholder({
           </div>
         </div>
 
-        {/* Cinsiyet Seçim Modalı */}
         {activeGenderModalSeat && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-fade-in">
             <div className="bg-white rounded-2xl w-full max-w-xs p-6 shadow-2xl border border-slate-100 text-center">
