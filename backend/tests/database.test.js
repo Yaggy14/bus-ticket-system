@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, copyFile, writeFile, unlink, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import mongoose from 'mongoose';
-import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
+import { MongoMemoryReplSet, MongoMemoryServer } from 'mongodb-memory-server-core';
 import Bus from '../../database/models/Bus.js';
 import Seat from '../../database/models/Seat.js';
 import Trip from '../../database/models/Trip.js';
@@ -153,6 +153,19 @@ test('configuration loads its own .env even when launched from another directory
     await unlink(path.join(temp, '.env')).catch(() => {});
     await rmdir(temp);
   }
+});
+
+test('API refuses standalone MongoDB before listening for booking requests', async () => {
+  const standalone = await MongoMemoryServer.create();
+  try {
+    await assert.rejects(
+      promisify(execFile)(process.execPath, ['backend/index.js'], {
+        cwd: root, env: { ...process.env, MONGODB_URI: standalone.getUri(), PORT: '0' }, timeout: 15000
+      }),
+      error => error.code === 1 && /transactions require a writable MongoDB replica set/.test(error.stderr)
+        && !/Server running on/.test(error.stdout)
+    );
+  } finally { await standalone.stop(); }
 });
 
 test('seed uses MONGODB_URI from either root or database directory and is repeatable', async () => {

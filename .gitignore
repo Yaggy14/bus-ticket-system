@@ -1,6 +1,6 @@
 # Node dependencies
 node_modules/
-/frontend/package-lock.json
+.local/
 
 # Build outputs
 dist/

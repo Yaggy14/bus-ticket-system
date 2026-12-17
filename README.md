@@ -83,78 +83,213 @@ bus-ticket-system/
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Windows: first run after extracting the project
 
-### 1. Prerequisites
-* [Node.js](https://nodejs.org/) (v20.19 or higher; Node 22+ recommended)
-* [MongoDB](https://www.mongodb.com/) (MongoDB Atlas or a local replica set; booking transactions require a replica set)
-* Git
+Use PowerShell from the main project folder (the folder containing the root package.json).
+All commands below work in Windows PowerShell 5.1; no && or administrator terminal is needed.
 
-### 2. Environment Setup
-Install the backend and shared database dependencies from the repository root:
-```bash
-npm install
-```
+1. Install **Node.js 24 LTS** from [nodejs.org](https://nodejs.org/en/download), reopen PowerShell, and verify:
 
-`npm install` also works without `package-lock.json` and generates it again.
-For an install using the exact versions in the included lockfile, use `npm ci`.
+~~~powershell
+node --version
+npm --version
+~~~
 
-Copy `backend/.env.example` to `backend/.env`, then set your connection address:
-```env
-MONGODB_URI=mongodb+srv://<username>:<password>@cluster.mongodb.net/bus_ticket_db
+The project requires Node >=22.12.0; Node 24 LTS is recommended for all packages.
+If PowerShell blocks npm.ps1, use npm.cmd in place of npm in the commands below.
+
+2. Install [MongoDB Community Server](https://www.mongodb.com/try/download/community).
+For installation without administrator privileges, choose the Windows x64 ZIP, extract it
+into a user-writable folder, and locate bin/mongod.exe. See the official
+[Windows ZIP instructions](https://www.mongodb.com/docs/v8.0/tutorial/install-mongodb-on-windows-zip/).
+Compass alone is insufficient. mongosh is not needed. There is no need to install or modify a Windows service.
+
+3. Install packages using the supplied lockfiles, from the **main project folder**:
+
+~~~powershell
+npm ci
+npm ci --prefix frontend
+~~~
+
+The first command installs the root dependencies **and the backend npm workspace**.
+The second installs frontend dependencies. Keep both package-lock.json files; do not regenerate
+or remove them when sharing the project. Internet access is needed for package installation.
+
+4. Create the local backend configuration once (do not overwrite an existing .env):
+
+~~~powershell
+if (!(Test-Path backend/.env)) { Copy-Item backend/.env.example backend/.env }
+notepad backend/.env
+~~~
+
+Use these non-secret development values:
+
+~~~dotenv
+MONGODB_URI=mongodb://127.0.0.1:27018/bus_booking?replicaSet=rs0
 PORT=5000
 NODE_ENV=development
-```
+~~~
 
-The API and seed both read `MONGODB_URI` from `backend/.env`, regardless of the
-working directory. `MONGO_URI` is not used. Without `MONGODB_URI`, the fallback is
-`mongodb://127.0.0.1:27017/bus_booking`. For local booking tests, configure that
-MongoDB instance as a replica set (for example `rs0`) and include
-`?replicaSet=rs0` in the URI. A standalone server can serve searches but cannot
-complete the booking transaction.
+If mongod is neither on PATH nor in a standard MongoDB installation directory, add
+MONGOD_PATH to backend/.env, using the actual location of the extracted executable, for example:
 
-### 3. Backend Setup
-```bash
+~~~dotenv
+MONGOD_PATH=C:/tools/mongodb/bin/mongod.exe
+~~~
+
+That is an example only; there is no hardcoded version or machine-specific path in the script.
+You can also set it for the current PowerShell terminal:
+
+~~~powershell
+$env:MONGOD_PATH = 'C:/tools/mongodb/bin/mongod.exe'
+~~~
+
+5. In terminal 1, from the main folder:
+
+~~~powershell
+npm run db:up
+~~~
+
+Wait for PRIMARY ready and keep this terminal open. The script runs a single-node **rs0**
+on **127.0.0.1:27018** using **.local/mongodb-rs0**, and initializes it through the directly
+installed Node MongoDB driver. No mongosh, administrator rights, Docker or service changes are needed.
+The existing server/service on **27017 is never changed**. The data directory persists across runs;
+never delete it to resolve a connection error. Logs append to .local/mongodb-rs0/mongod.log.
+
+The script inspects an occupied port before changing anything, verifies the replica name,
+binding and data directory, and refuses mismatches or non-MongoDB listeners. It does not
+reconfigure an existing replica set or delete data. Repeating the command reports that rs0
+is already initialized and returns if that server is already running. To use an existing
+uninitialized rs0 server on 27018, inspect its printed options and explicitly set
+MONGO_DATA_DIR in backend/.env to its data directory; relative paths resolve from the project root.
+A standalone server on 27018 is refused and must be handled separately after inspecting its data.
+Ctrl+C in the terminal that started mongod requests a graceful shutdown of that server only.
+
+6. In terminal 2, from the main folder, seed the **development database** then start the API:
+
+~~~powershell
 npm run seed
-npm run dev
-# Server starts at http://localhost:5000
-```
+npm start
+~~~
 
-Run these commands from the repository root. The seed updates its sample buses
-and trips without duplicating them when run again on the same day. It also fills
-in company names for those sample buses. Existing custom bus records can keep
-their current values; `company_name` is optional for backward compatibility.
+Before running seed on any existing database, inspect MONGODB_URI and confirm its host/database.
+The seed upserts sample buses by plate, adds seats if absent, and upserts trips for today/tomorrow.
+It does not clear collections, but updates matching demo records. Same-day repeats do not duplicate
+those trips; later days add new dated trips. It is optional on subsequent runs.
 
-`GET http://localhost:5000/api/health` returns HTTP 200 with `connected: true`
-when the Mongoose connection is ready, and HTTP 503 after it is disconnected.
-The API does not start listening if its initial database connection fails.
+The API listens on http://localhost:5000 only after connecting to a writable replica set.
+Connection failures remain visible and produce a failing exit code; transactions are retained.
+API and seed both load backend/.env regardless of the working directory. Environment variables
+already set in PowerShell take precedence. MONGO_URI is not used.
 
-### 4. Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
-# Client runs at http://localhost:5173
-```
+7. In terminal 3, from the main folder:
 
-### 5. Backend and Database Tests
+~~~powershell
+npm run dev --prefix frontend
+~~~
 
-From the repository root:
-```bash
+Open the URL Vite prints (normally http://localhost:5173). Keep the API on port 5000 because
+the frontend currently calls that port. Check the API in another terminal with:
+
+~~~powershell
+Invoke-RestMethod http://localhost:5000/api/health
+~~~
+
+### Every subsequent run
+
+From the main folder, in three separate terminals:
+
+~~~powershell
+# Terminal 1: keep open if it starts mongod
+npm run db:up
+~~~
+
+~~~powershell
+# Terminal 2
+npm start
+~~~
+
+~~~powershell
+# Terminal 3
+npm run dev --prefix frontend
+~~~
+
+No package installation is needed again unless package files changed; then repeat both npm ci commands.
+Run npm run seed before starting the API if you need today's sample trips.
+If you see ReplicaSetNoPrimary, check db:up output, backend/.env, any overriding MONGODB_URI
+in PowerShell, and mongod.log. The expected development address uses 27018 and replicaSet=rs0.
+Do not point it at a standalone server or reinitialize an existing replica set.
+
+### Stopping the project and trying it again
+
+Stop the running processes before closing their PowerShell windows, in this order:
+
+1. In the frontend terminal, press **Ctrl+C**.
+2. In the backend/API terminal, press **Ctrl+C**.
+3. In the terminal that started MongoDB with `npm run db:up`, press **Ctrl+C**
+   and wait for it to stop. If a repeated `db:up` command already returned to
+   the prompt, use the original terminal that is still running MongoDB.
+
+If PowerShell displays `Terminate batch job (Y/N)?`, type **Y** and press **Enter**.
+Once the commands have stopped and the prompts return, you can close the windows.
+Stopping the project preserves the database; do not delete `.local/mongodb-rs0`.
+
+To try the project again, open **three new PowerShell windows**, all inside the
+**main `bus-ticket-system` folder**, where the root `package.json` is located:
+
+~~~powershell
+# Window 1: run first, wait for PRIMARY ready, and keep open if it starts MongoDB
+npm run db:up
+~~~
+
+~~~powershell
+# Window 2: start the backend after MongoDB is ready
+npm start
+~~~
+
+~~~powershell
+# Window 3: start the frontend
+npm run dev --prefix frontend
+~~~
+
+Open http://localhost:5173, or the URL printed by Vite, then try searching for a trip
+and completing a test booking. Keep the running terminals open while using the project.
+
+You do **not** need to repeat `npm ci`, copy `.env.example` again, or reinitialize
+the replica set on each restart. If today's sample trips are missing, run
+`npm run seed` in window 2 **before** `npm start`; otherwise seeding is optional.
+
+### Tests and frontend build
+
+~~~powershell
 npm test
-```
+npm run build --prefix frontend
+~~~
 
-Tests start an isolated, temporary MongoDB replica set with
-`mongodb-memory-server-core`; they do not connect to your Atlas database. The first
-run downloads a MongoDB executable. If MongoDB is already installed, set
-`MONGOMS_SYSTEM_BINARY` to the absolute path of `mongod` and set
-`MONGOMS_VERSION` to that executable's version to avoid the download.
+Tests use isolated temporary MongoDB servers, including a replica set for successful booking
+transactions, rollback checks and a standalone server to verify startup rejection. They do not
+connect to the configured development database. The first run can download a MongoDB binary.
+To reuse an installed executable without a download, set MONGOMS_SYSTEM_BINARY to its full path
+and MONGOMS_VERSION to its version (reported by mongod.exe --version) before npm test.
 
-Coverage includes persisted company/gender fields, API search responses, all
-three seating layouts, lock release/reuse, successful booking transactions,
-gender-conflict rejection without partial writes, repeatable seeding from
-different working directories, and HTTP API startup with the shared database
-connection. Frontend source files are unchanged by these fixes.
+### Sharing without node_modules
+
+Send the source tree with the root and frontend package.json/package-lock.json files,
+backend/package.json, backend/.env.example, scripts/, backend/, database/ and frontend source/config.
+Exclude **every node_modules folder**, **.local/** (local data, logs and verification copies),
+**backend/.env** (personal configuration), build output dist/ and any personal secrets.
+Do not delete these folders from your working project: simply exclude them from the archive.
+.gitignore is not automatically applied by all ZIP tools; inspect the archive contents.
+The recipient recreates backend/.env and executes the first-run commands above.
+
+To create a source-only ZIP with these exclusions from Windows PowerShell 5.1:
+
+~~~powershell
+npm run package:source
+~~~
+
+The command creates a new timestamped ZIP inside .local/, preserves both lockfiles and
+.env.example, and leaves every original file in place. Review its contents before sending.
 
 ---
 

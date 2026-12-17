@@ -9,6 +9,12 @@ export async function connectDB() {
       serverSelectionTimeoutMS: 3000,
     });
 
+    const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+    if (!hello.setName || !hello.isWritablePrimary) {
+      await mongoose.disconnect();
+      throw new Error('Booking transactions require a writable MongoDB replica set. Run npm run db:up for local rs0 on 27018.');
+    }
+
     console.log('[MongoDB] Connected to:', {
       host: mongoose.connection.host,
       port: mongoose.connection.port,

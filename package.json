@@ -2,15 +2,22 @@
   "name": "bus-ticket-system",
   "private": true,
   "type": "module",
-  "workspaces": ["backend"],
-  "engines": { "node": ">=20.19.0" },
+  "workspaces": [
+    "backend"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "start": "npm start --workspace backend",
     "dev": "npm run dev --workspace backend",
     "seed": "node database/seed.js",
-    "test": "node --test backend/tests/*.test.js"
+    "test": "node --test backend/tests/*.test.js",
+    "db:up": "node scripts/local-mongo.js",
+    "package:source": "powershell -NoProfile -File scripts/package-source.ps1"
   },
   "dependencies": {
+    "mongodb": "^7.10.1",
     "mongoose": "^9.13.4"
   },
   "devDependencies": {
